@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {allocate} from './costing.mjs';
+const outputs=[{id:'chocolate',quantity:20,weight:15},{id:'vanilla',quantity:30,weight:10},{id:'cookies',quantity:50,weight:7}];
+const material=(basis,drivers,costMinor=10000000)=>({id:'flour',quantity:510,unit:'g',basis,drivers,costMinor});
+test('BOM weights reflect recipe not finished weight',()=>{const r=allocate(outputs,[material('bom',{chocolate:8,vanilla:5,cookies:4})]);assert.deepEqual(r.materials[0].allocations.map(x=>Math.round(x.quantity)),[160,150,200]);assert.equal(r.outputs.reduce((s,x)=>s+x.costMinor,0),10000000);});
+test('weight allocation',()=>{const r=allocate(outputs,[material('weight',{chocolate:1,vanilla:1,cookies:1},950)]);assert.deepEqual(r.outputs.map(x=>x.costMinor),[300,300,350]);});
+test('exclusive usage',()=>{const r=allocate(outputs,[material('bom',{chocolate:1,vanilla:0,cookies:0},100)]);assert.deepEqual(r.outputs.map(x=>x.costMinor),[100,0,0]);});
+test('packaging by units',()=>{const r=allocate(outputs,[material('units',{chocolate:1,vanilla:1,cookies:1},200)]);assert.deepEqual(r.outputs.map(x=>x.costMinor),[40,60,100]);});
+test('rounding and single output',()=>{assert.equal(allocate(outputs,[material('units',{chocolate:1,vanilla:1,cookies:1},1)]).outputs.reduce((s,x)=>s+x.costMinor,0),1);assert.equal(allocate([outputs[0]],[material('bom',{chocolate:8},17)]).outputs[0].costMinor,17);});
+test('missing or zero drivers blocked',()=>{assert.throws(()=>allocate(outputs,[material('bom',{chocolate:1})]));assert.throws(()=>allocate(outputs,[material('bom',{chocolate:0,vanilla:0,cookies:0})]));});
