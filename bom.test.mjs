@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {importRecipe,consolidate} from './bom.mjs';
+const inventory=[{key:'flour',name:'Flour'},{key:'pack',name:'Packaging'}];
+const source=(key,qty,flour)=>({item:{finishedInventoryItem:key,qty,billOfMaterials:[{billOfMaterials:'flour',qty:flour},{billOfMaterials:'pack',qty}]}});
+test('historical recipes normalize and consolidate independently',()=>{const outputs=[{id:'1',itemKey:'big',quantity:5},{id:'2',itemKey:'small',quantity:10}];const recipes=new Map([['1',importRecipe(source('big',10,5000),'big',inventory)],['2',importRecipe(source('small',20,5000),'small',inventory)]]);const lines=consolidate(outputs,recipes,inventory);assert.equal(lines[0].quantity,5000);assert.equal(lines[1].quantity,15);assert.deepEqual(lines[0].drivers,{'1':500,'2':250});});
+test('missing recipe and negative consumption rejected',()=>{assert.throws(()=>importRecipe(source('big',10,-5),'big',inventory));assert.throws(()=>consolidate([{id:'1',itemKey:'big',quantity:5}],new Map(),inventory));});
