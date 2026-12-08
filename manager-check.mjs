@@ -34,21 +34,32 @@ function schema(rows){
 }
 function showSchema(title,rows){const d=document.createElement('details');const s=document.createElement('summary');s.textContent=title;const p=document.createElement('pre');p.style.whiteSpace='pre-wrap';p.textContent=schema(rows);d.append(s,p);panel.append(d);}
 const panel=document.createElement('div');status.after(panel);
+async function valuationProbe(active){
+ const box=document.createElement('div');box.className='material';panel.append(box);
+ const title=document.createElement('h3');title.textContent='Inventory valuation diagnostic';box.append(title);
+ const select=document.createElement('select');for(const i of active){const o=document.createElement('option');o.value=i.key;o.textContent=i.name;select.append(o);}box.append(select);
+ const run=document.createElement('button');run.textContent='Inspect selected item valuation';run.type='button';box.append(run);
+ const out=document.createElement('pre');out.style.whiteSpace='pre-wrap';box.append(out);
+ run.onclick=async()=>{run.disabled=true;out.textContent='Checking…';const lines=[];try{
+ for(const path of ['/api4/recalculated-inventory-unit-costs','/api4/inventory-item-view?key='+encodeURIComponent(select.value)]){
+ try{const res=await bridge(path);const b=decode(res.body);lines.push(path.split('?')[0]+' HTTP '+res.status+'\n'+schema([b]));}catch(e){lines.push(path.split('?')[0]+': '+e.message);}out.textContent=lines.join('\n\n');}
+ }finally{run.disabled=false;}};
+}
 button.textContent='Load Manager inventory';
 button.onclick=async()=>{
- button.disabled=true;panel.replaceChildren();window.dispatchEvent(new CustomEvent('apo-costs',{detail:null}));window.dispatchEvent(new CustomEvent('apo-history',{detail:[]}));status.textContent='APO diagnostic v0.12 · Loading inventory…';
+ button.disabled=true;panel.replaceChildren();window.dispatchEvent(new CustomEvent('apo-costs',{detail:null}));window.dispatchEvent(new CustomEvent('apo-history',{detail:[]}));status.textContent='APO diagnostic v0.13 · Loading inventory…';
  try{
  const response=await bridge('/api4/inventory-item-batch');
  if(response.status!==200)throw Error('Inventory HTTP '+response.status);
  const body=decode(response.body);if(!Array.isArray(body?.items))throw Error('Expected body.items');
  const rows=body.items.map(normalize);const valid=rows.filter(Boolean);const active=valid.filter(r=>!r.inactive);
- status.textContent='APO diagnostic v0.12 · Inventory HTTP 200 · '+body.items.length+' returned · '+valid.length+' recognized · '+active.length+' active · Total '+(Number.isFinite(body.total)?body.total:'unknown')+' · Schema '+fields(body);
+ status.textContent='APO diagnostic v0.13 · Inventory HTTP 200 · '+body.items.length+' returned · '+valid.length+' recognized · '+active.length+' active · Total '+(Number.isFinite(body.total)?body.total:'unknown')+' · Schema '+fields(body);
  const label=document.createElement('label');label.textContent='Live inventory selector — read-only preview';const select=document.createElement('select');const placeholder=document.createElement('option');placeholder.textContent='Select an inventory item';placeholder.value='';select.append(placeholder);
  for(const r of active.sort((a,b)=>a.name.localeCompare(b.name))){const option=document.createElement('option');option.value=r.key;option.textContent=r.code?r.code+' — '+r.name:r.name;select.append(option);}select.disabled=!active.length;label.append(select);panel.append(label);
- showSchema('Inventory schema — field names only',body.items);
+ showSchema('Inventory schema — field names only',body.items);await valuationProbe(active);
  const note=document.createElement('p');note.textContent='Inventory loaded. Use the button below to replace the sample form with live item selectors. Existing draft entries will be cleared.';panel.append(note);
  const use=document.createElement('button');use.type='button';use.textContent='Use live inventory in production form';use.disabled=!active.length||valid.length!==body.items.length||body.total!==body.items.length;use.onclick=()=>{window.dispatchEvent(new CustomEvent('apo-inventory',{detail:active}));use.disabled=true;note.textContent='Live inventory enabled. Enter batch quantities; costs use dated Manager records when available.';};panel.append(use);
  try{const history=await bridge('/api4/production-order-batch');const h=decode(history.body);const p=document.createElement('p');p.textContent='Production order history HTTP '+history.status+' · '+(Array.isArray(h?.items)?h.items.length+' returned, total '+(Number.isFinite(h.total)?h.total:'unknown'):'unexpected response');panel.append(p);if(history.status===200&&Array.isArray(h?.items)){showSchema('Production order schema — field names only',h.items);window.dispatchEvent(new CustomEvent('apo-history',{detail:h.items}));const counts=new Map();for(const row of h.items){const key=row.item?.finishedInventoryItem;const item=active.find(i=>i.key===key);const label=item?item.name:'Unmatched inventory identifier';counts.set(label,(counts.get(label)||0)+1);}const d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('p');s.textContent='Historical orders by finished product';p.textContent=[...counts].map(([name,n])=>name+': '+n).join(' | ');d.append(s,p);panel.append(d);}}catch{const p=document.createElement('p');p.textContent='Production order history unavailable.';panel.append(p);}
- try{const cost=await bridge('/api4/inventory-unit-cost-batch');const p=document.createElement('p');const cb=decode(cost.body);if(cost.status===200&&Array.isArray(cb?.items)&&cb.total===cb.items.length){window.dispatchEvent(new CustomEvent('apo-costs',{detail:cb.items}));p.textContent='Manager unit cost records loaded: '+cb.items.length;}else{p.textContent='Unit cost records unavailable or incomplete; costing blocked.';}panel.append(p);}catch{const p=document.createElement('p');p.textContent='Unit cost endpoint did not respond.';panel.append(p);}
- }catch(e){status.textContent='APO diagnostic v0.12 · '+e.message;}finally{button.disabled=false;}
+ try{const cost=await bridge('/api4/inventory-unit-cost-batch');const p=document.createElement('p');const cb=decode(cost.body);if(cost.status===200&&Array.isArray(cb?.items)&&cb.total===cb.items.length){window.dispatchEvent(new CustomEvent('apo-costs',{detail:cb.items}));p.textContent='Manager unit cost records loaded: '+cb.items.length+' · Exact item matches: '+cb.items.filter(x=>active.some(i=>i.key===x.item?.inventoryItem)).length; const d=document.createElement('details'),su=document.createElement('summary'),pre=document.createElement('pre');su.textContent='Saved cost coverage by inventory item';pre.style.whiteSpace='pre-wrap';pre.textContent=cb.items.map(x=>{const i=active.find(i=>i.key===x.item?.inventoryItem);return (i?.name||'Unmatched inventory identifier')+' · '+(typeof x.item?.date==='string'?x.item.date.slice(0,10):'Unknown date');}).join('\n');d.append(su,pre);panel.append(d);}else{p.textContent='Unit cost records unavailable or incomplete; costing blocked.';}panel.append(p);}catch{const p=document.createElement('p');p.textContent='Unit cost endpoint did not respond.';panel.append(p);}
+ }catch(e){status.textContent='APO diagnostic v0.13 · '+e.message;}finally{button.disabled=false;}
 };
