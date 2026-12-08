@@ -18,23 +18,24 @@ function bridge(path){
  });
 }
 function decode(v){return typeof v==='string'?JSON.parse(v):v;}
-const allowed=['key','id','name','code','itemname','itemcode','unitname','unit','billofmaterials','bom','qty','quantity','inventoryitem','inactive','data','value','object','item','fields','unitcost','cost','date','amount','productionstage','lines','hasbillofmaterials','productionquantity','yield','total','items','skip','take','limit','offset','page','pagesize','next','pagination'];
-function fields(v,depth=0){if(!v||typeof v!=='object')return typeof v;if(depth>2)return 'object';if(Array.isArray(v))return 'array('+v.length+')'+(v.length?' '+fields(v[0],depth+1):'');return '{'+Object.keys(v).filter(k=>allowed.includes(k.toLowerCase())).map(k=>k+':'+fields(v[k],depth+1)).join(', ')+'; '+Object.keys(v).length+' fields}';}
+const allowed=['billofmaterial','billofmaterialsquantity','billofmaterialsitem','billofmaterialsitems','inventoryitemkey','unitprice','productionqty','key','id','name','code','itemname','itemcode','unitname','unit','billofmaterials','bom','qty','quantity','inventoryitem','inactive','data','value','object','item','fields','unitcost','cost','date','amount','productionstage','lines','hasbillofmaterials','productionquantity','yield','total','items','skip','take','limit','offset','page','pagesize','next','pagination'];
+function fields(v,depth=0){if(!v||typeof v!=='object')return typeof v;if(depth>6)return 'object';if(Array.isArray(v))return 'array('+v.length+')'+(v.length?' '+fields(v[0],depth+1):'');return '{'+Object.keys(v).filter(k=>allowed.includes(k.toLowerCase())).map(k=>k+':'+fields(v[k],depth+1)).join(', ')+'; '+Object.keys(v).length+' fields}';}
 function get(row,names){for(const k of Object.keys(row))if(names.includes(k.toLowerCase()))return row[k];}
-function normalize(row){const nested=get(row,['data','value','object','item']);const r=nested&&typeof nested==='object'&&!Array.isArray(nested)?nested:row;const key=get(row,['key','id'])??get(r,['key','id']);const name=get(r,['itemname','name']);const code=get(r,['itemcode','code']);const inactive=get(r,['inactive']);if(typeof key!=='string'||typeof name!=='string'||!name.trim())return null;return {key,name,code:typeof code==='string'?code:'',inactive:inactive===true};}
+function normalize(row){const nested=get(row,['data','value','object','item']);const r=nested&&typeof nested==='object'&&!Array.isArray(nested)?nested:row;const key=get(row,['key','id'])??get(r,['key','id']);const name=get(r,['itemname','name']);const code=get(r,['itemcode','code']);const inactive=get(r,['inactive']);if(typeof key!=='string'||typeof name!=='string'||!name.trim())return null;return {key,name,unit:get(r,['unitname','unit'])||'',code:typeof code==='string'?code:'',inactive:inactive===true};}
 const panel=document.createElement('div');status.after(panel);
 button.textContent='Load Manager inventory';
 button.onclick=async()=>{
- button.disabled=true;panel.replaceChildren();status.textContent='APO diagnostic v0.6 · Loading inventory…';
+ button.disabled=true;panel.replaceChildren();status.textContent='APO diagnostic v0.7 · Loading inventory…';
  try{
  const response=await bridge('/api4/inventory-item-batch');
  if(response.status!==200)throw Error('Inventory HTTP '+response.status);
  const body=decode(response.body);if(!Array.isArray(body?.items))throw Error('Expected body.items');
  const rows=body.items.map(normalize);const valid=rows.filter(Boolean);const active=valid.filter(r=>!r.inactive);
- status.textContent='APO diagnostic v0.6 · Inventory HTTP 200 · '+body.items.length+' returned · '+valid.length+' recognized · '+active.length+' active · Total '+(Number.isFinite(body.total)?body.total:'unknown')+' · Schema '+fields(body);
+ status.textContent='APO diagnostic v0.7 · Inventory HTTP 200 · '+body.items.length+' returned · '+valid.length+' recognized · '+active.length+' active · Total '+(Number.isFinite(body.total)?body.total:'unknown')+' · Schema '+fields(body);
  const label=document.createElement('label');label.textContent='Live inventory selector — read-only preview';const select=document.createElement('select');const placeholder=document.createElement('option');placeholder.textContent='Select an inventory item';placeholder.value='';select.append(placeholder);
  for(const r of active.sort((a,b)=>a.name.localeCompare(b.name))){const option=document.createElement('option');option.value=r.key;option.textContent=r.code?r.code+' — '+r.name:r.name;select.append(option);}select.disabled=!active.length;label.append(select);panel.append(label);
- const note=document.createElement('p');note.textContent='This selector is not yet linked to the sample production form. No records changed.';panel.append(note);
+ const note=document.createElement('p');note.textContent='Inventory loaded. Use the button below to replace the sample form with live item selectors. Existing draft entries will be cleared.';panel.append(note);
+ const use=document.createElement('button');use.type='button';use.textContent='Use live inventory in production form';use.disabled=!active.length||valid.length!==body.items.length||body.total!==body.items.length;use.onclick=()=>{window.dispatchEvent(new CustomEvent('apo-inventory',{detail:active}));use.disabled=true;note.textContent='Live inventory enabled. BOM quantities and costs remain manual preview inputs.';};panel.append(use);
  try{const cost=await bridge('/api4/inventory-unit-cost-batch');const p=document.createElement('p');p.textContent='Unit cost endpoint HTTP '+cost.status+' · Schema '+fields(decode(cost.body));panel.append(p);}catch{const p=document.createElement('p');p.textContent='Unit cost endpoint did not respond.';panel.append(p);}
- }catch(e){status.textContent='APO diagnostic v0.6 · '+e.message;}finally{button.disabled=false;}
+ }catch(e){status.textContent='APO diagnostic v0.7 · '+e.message;}finally{button.disabled=false;}
 };
