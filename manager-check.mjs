@@ -28,12 +28,12 @@ function shape(v,depth=0){
  return 'object{'+known.map(k=>k+':'+((k==='status'||k==='statusCode')&&Number.isInteger(v[k])?v[k]:shape(v[k],depth+1))).join(', ')+(keys.length>known.length?', '+(keys.length-known.length)+' other fields':'')+'}';
 }
 button.onclick=async()=>{
- button.disabled=true;status.textContent='APO diagnostic v0.4 · Checking…';
+ button.disabled=true;status.textContent='APO diagnostic v0.5 · Checking…';
  const lines=[];
  try{
- for(const [label,path] of [['Accounts','/api4/bank-or-cash-accounts'],['Inventory','/api4/inventory-items']]){
-  try{const response=await bridge(path);lines.push(label+': '+shape(response));}catch(e){lines.push(label+': '+e.message);}
-  status.textContent='APO diagnostic v0.4 · '+lines.join(' | ');
+ for(const [label,path] of [['Inventory','/api4/inventory-item-batch'],['Accounts','/api4/bank-or-cash-account-batch']]){
+  try{const response=await bridge(path);lines.push(label+': '+shape(response)); if(label==='Inventory' && response.status>=200 && response.status<300){const body=decode(response.body); const sample=Array.isArray(body)?body[0]:null; if(sample && typeof sample==='object'){const allowed=['Key','Name','Code','UnitName','BillOfMaterials','key','name','code','unitName','billOfMaterials','InventoryItem','inventoryItem','Quantity','quantity','Lines','lines','Id','id'];lines.push('Inventory record fields: '+Object.keys(sample).filter(k=>allowed.includes(k)).join(', '));}}}catch(e){lines.push(label+': '+e.message);}
+  status.textContent='APO diagnostic v0.5 · '+lines.join(' | ');
  }
  }finally{button.disabled=false;}
 };
