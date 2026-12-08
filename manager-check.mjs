@@ -1,37 +1,39 @@
-// Read-only diagnostic for Manager hosted custom buttons and external iframes.
+// Read-only diagnostic. Only response types and counts are displayed, never accounting values.
 const button=document.getElementById('managerCheck');
 const status=document.getElementById('managerStatus');
 const trusted=o=>{try{const u=new URL(o);return u.protocol==='https:'&&(u.hostname==='manager.cloud'||u.hostname.endsWith('.manager.cloud'));}catch{return false;}};
-async function direct(){
- const q=new URL(location.href).searchParams.get('q');
- if(!q)throw Error('Same-origin Manager page has no q context parameter.');
- const url=new URL('/api4/bank-or-cash-accounts',location.origin);url.searchParams.set('q',q);
- const r=await fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(10000)});
- if(!r.ok)throw Error('Manager direct API returned HTTP '+r.status);
- if(!r.headers.get('content-type')?.includes('json'))throw Error('Manager direct API did not return JSON');
- return r.json();
-}
-function bridge(){
+function bridge(path){
  return new Promise((resolve,reject)=>{
   if(window.parent===window)return reject(Error('Open APO inside Manager.'));
   const requestId=crypto.randomUUID();let timer;
   function cleanup(){clearTimeout(timer);window.removeEventListener('message',receive);}
   function receive(e){
    if(e.source!==window.parent||!trusted(e.origin)||e.data?.requestId!==requestId||typeof e.data?.type!=='string'||!e.data.type.endsWith('-response'))return;
-   cleanup();resolve(e.data.body);
+   cleanup();resolve(e.data);
   }
   window.addEventListener('message',receive);
-  timer=setTimeout(()=>{cleanup();reject(Error('No matching Manager bridge response. Mode: external iframe.'));},10000);
-  // Official protocol: only a read-only path and random correlation ID are sent.
-  window.parent.postMessage({type:'api-request',method:'GET',path:'/api4/bank-or-cash-accounts',requestId},'*');
+  timer=setTimeout(()=>{cleanup();reject(Error('No matching Manager bridge response.'));},10000);
+  let target='*';try{const o=new URL(document.referrer).origin;if(trusted(o))target=o;}catch{}
+  window.parent.postMessage({type:'api-request',method:'GET',path,requestId},target);
  });
 }
+function decode(v){if(typeof v==='string'){try{return JSON.parse(v);}catch{}}return v;}
+const safeKeys=['body','data','result','response','items','records','rows','results','value','accounts','inventoryItems','inventory-items','list','status','statusCode','error','success','ok','type','requestId','total','count','next','pagination'];
+function shape(v,depth=0){
+ v=decode(v);
+ if(v===null)return 'null';if(Array.isArray(v))return 'array('+v.length+')';
+ if(typeof v!=='object')return typeof v;
+ if(depth>=3)return 'object';
+ const keys=Object.keys(v),known=keys.filter(k=>safeKeys.includes(k));
+ return 'object{'+known.map(k=>k+':'+((k==='status'||k==='statusCode')&&Number.isInteger(v[k])?v[k]:shape(v[k],depth+1))).join(', ')+(keys.length>known.length?', '+(keys.length-known.length)+' other fields':'')+'}';
+}
 button.onclick=async()=>{
- button.disabled=true;const mode=trusted(location.origin)?'Manager same-origin':'External iframe';
- status.textContent='APO diagnostic v0.3 · '+mode+' · Checking…';
+ button.disabled=true;status.textContent='APO diagnostic v0.4 · Checking…';
+ const lines=[];
  try{
-  const body=await (trusted(location.origin)?direct():bridge());
-  if(!Array.isArray(body))throw Error('Response received but expected list was not returned.');
-  status.textContent='APO diagnostic v0.3 · '+mode+' · Connection verified. No records changed.';
- }catch(e){status.textContent='APO diagnostic v0.3 · '+mode+' · '+e.message;}finally{button.disabled=false;}
+ for(const [label,path] of [['Accounts','/api4/bank-or-cash-accounts'],['Inventory','/api4/inventory-items']]){
+  try{const response=await bridge(path);lines.push(label+': '+shape(response));}catch(e){lines.push(label+': '+e.message);}
+  status.textContent='APO diagnostic v0.4 · '+lines.join(' | ');
+ }
+ }finally{button.disabled=false;}
 };
