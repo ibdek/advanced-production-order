@@ -11,3 +11,11 @@ export function applicableCost(rows,key,date){
  return {unitCost:first.unitCost,date:day};
 }
 export function batchMinor(quantity,unitCost){const n=Math.round(quantity*unitCost*100);if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unitCost)||unitCost<0||!Number.isSafeInteger(n))throw Error('Invalid material quantity or cost');return n;}
+
+ // Recalculated records are a separate proposed valuation schedule, not saved postings.
+export function previewCost(saved,recalculated,key,date){
+ if(Array.isArray(recalculated)&&recalculated.some(x=>x?.inventoryItem===key&&(!dateKey(x.date)||dateKey(x.date)<=date))){
+  return {...applicableCost(recalculated.map(item=>({item})),key,date),source:'Recalculated estimate'};
+ }
+ return {...applicableCost(saved,key,date),source:'Saved unit cost'};
+}
