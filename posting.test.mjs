@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {submitPlan} from './posting.mjs';
+const p={reference:'APO-1',date:'2026-12-09',description:'test',finishedInventoryItem:'f',qty:5,billOfMaterials:[{billOfMaterials:'m',qty:1}]};
+test('creates then verifies and skips exact existing order',async()=>{let rows=[],writes=0;const req=async(method,path,body)=>{if(method==='POST'){writes++;rows.push({item:body});return {status:201};}return {status:200,body:{items:rows,total:rows.length}};};await submitPlan([p],req);await submitPlan([p],req);assert.equal(writes,1);});
+test('conflicting reference blocks writes',async()=>{await assert.rejects(submitPlan([p],async(method)=>{assert.equal(method,'GET');return {status:200,body:{items:[{item:{...p,qty:9}}],total:1}};}));});
+test('incomplete history blocks writes',async()=>{await assert.rejects(submitPlan([p],async(method)=>{assert.equal(method,'GET');return {status:200,body:{items:[],total:1}};}));});
+test('ambiguous write stops without retry',async()=>{let writes=0;await assert.rejects(submitPlan([p],async(method)=>{if(method==='POST'){writes++;throw Error('timeout');}return {status:200,body:{items:[],total:0}};}));assert.equal(writes,1);});
